@@ -1361,10 +1361,13 @@
    fusionan en uno cuando entre ellos solo hay días no laborables
    («V 28 Dic–5 Ene»), y al pinchar un rango se resaltan TODOS sus
    días en el calendario, no solo el primero (saltoFechas). */
-const VERSION = "0.9.7";
+const VERSION = "0.9.8";
 /* Novedades por versión para el cuadro que abre el número del pie:
    textos breves, del más reciente al más antiguo. */
 const NOVEDADES = [
+  { v:"0.9.8", lineas:[
+    "En «Pedir vacaciones», al cambiar las fechas la persona ya no cambia sola: se conserva la elegida, y si no está disponible en ese tramo avisa y no deja enviar hasta ajustar el periodo o elegir a otra persona."
+  ]},
   { v:"0.9.7", lineas:[
     "El paso del tour sobre «Últimos cambios» y la versión ahora son dos pasos separados: uno resalta solo «Últimos cambios» y el otro solo el número de versión."
   ]},
@@ -5286,13 +5289,19 @@ function diasLaborablesEntre(desde, hasta){
 }
 function actualizarInfoPedir(){
   const info = $("#pInfo"); if(!info) return;
+  $("#pError").textContent = "";
   /* v0.9.3: al cambiar las fechas, el selector de persona se
-     repinta filtrado por el contrato activo en el nuevo tramo (y
-     corrige la persona elegida si ya no está activa en él). */
+     repinta filtrado por el contrato activo en el nuevo tramo.
+     v0.9.8: la persona elegida se conserva aunque no esté activa
+     en él; en ese caso se avisa y no se deja enviar. */
   pintarPersonaPedir();
   const p = Number($("#pPersona").value), desde = $("#pDesde").value, hasta = $("#pHasta").value;
   const u = state.usuarios[p];
   if(!u || !desde || !hasta || hasta<desde){ info.textContent = ""; return; }
+  if(!personaDisponiblePedir(p, desde, hasta)){
+    info.textContent = nombreCorto(u)+" no está disponible para estas fechas. Ajusta el periodo o elige otra persona.";
+    return;
+  }
   const dias = diasLaborablesEntre(desde, hasta);
   const yr = Number(desde.slice(0,4));
   const s = statsAno(p, yr);
@@ -5304,25 +5313,23 @@ function actualizarInfoPedir(){
    del día), no con un desplegable de sistema. El índice elegido vive
    en el campo oculto #pPersona, que es lo que leen el resto de
    funciones de la ventana (info del tramo y envío del formulario). */
+function personaDisponiblePedir(p, desde, hasta){
+  return gruposUsuariosPeriodo(desde, hasta).some(g=>g.items.some(it=>it.i===p));
+}
 function pintarPersonaPedir(){
   const btn = $("#pPersonaBtn"), panel = $("#pPersonaPanel");
   if(!btn || !panel) return;
-  /* v0.9.3: el selector solo ofrece a quienes tienen el contrato
-     activo en las fechas elegidas en la propia ventana; si la
-     persona elegida no está activa en ese tramo, se pasa a la
-     primera activa de la lista. */
+  /* Se conserva la persona recordada o elegida. Cambiar las fechas
+     ajusta la lista, pero nunca selecciona a otra persona. */
   const dEl = $("#pDesde"), hEl = $("#pHasta");
   const desde = (dEl && dEl.value) || HOY, hasta = (hEl && hEl.value) || desde;
   const grupos = gruposUsuariosPeriodo(desde<=hasta ? desde : hasta, desde<=hasta ? hasta : desde);
-  let p = Number($("#pPersona").value);
-  if(!grupos.some(g=>g.items.some(it=>it.i===p))){
-    if(grupos.length){ p = grupos[0].items[0].i; $("#pPersona").value = String(p); }
-  }
+  const p = Number($("#pPersona").value);
   const u = state.usuarios[p];
   if(!u) return;
   const chev = '<svg class="pu-chev" width="12" height="8" viewBox="0 0 10 7" aria-hidden="true"><path d="M1 1.5 5 5.5 9 1.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   btn.innerHTML = avatarHTML(u,true)+'<span class="pu-main"><span class="pu-name">'+esc(u.nombre)+'</span><span class="pu-dept">'+esc(u.departamento||SIN_ASIGNAR)+"</span></span>"+chev;
-  panel.innerHTML = grupos.map(g=>'<div class="menu-dept-head '+deptKey(g.dept)+'"><span class="cdot"></span>'+esc(g.dept)+"</div>"+g.items.map(({u:uu,i})=>'<button type="button" class="menu-opt'+(i===p?" on":"")+'" data-puser="'+i+'">'+avatarHTML(uu,true)+'<span class="mo-name">'+nombreHTML(uu)+"</span></button>").join("")).join("");
+  panel.innerHTML = grupos.map(g=>'<div class="menu-dept-head '+deptKey(g.dept)+'"><span class="cdot"></span>'+esc(g.dept)+"</div>"+g.items.map(({u:uu,i})=>'<button type="button" class="menu-opt'+(i===p?" on":"")+'" data-puser="'+i+'">'+avatarHTML(uu,true)+'<span class="mo-name">'+nombreHTML(uu)+"</span></button>").join("")).join("") || '<p>No hay personas disponibles para estas fechas.</p>';
 }
 /* Al pulsar el nombre en «Pedir vacaciones», el panel de personas
    sale con la lista ENTERA, sin barra de desplazamiento (son pocas
@@ -5445,6 +5452,10 @@ $("#formPedirVac").addEventListener("submit", e=>{
   if(!state.usuarios[p]){ errEl.textContent = "Elige una persona."; return; }
   if(!desde || !hasta){ errEl.textContent = "Elige el primer y el último día."; return; }
   if(hasta<desde){ errEl.textContent = "El último día no puede ser anterior al primero."; return; }
+  if(!personaDisponiblePedir(p, desde, hasta)){
+    errEl.textContent = "La persona seleccionada no está disponible para estas fechas. Ajusta el periodo o elige otra persona.";
+    return;
+  }
   const dias = diasLaborablesEntre(desde, hasta);
   if(!dias.length){ errEl.textContent = "En ese tramo no hay días laborables (todo es fin de semana o festivo)."; return; }
   const snap = snapshotRegistros();
